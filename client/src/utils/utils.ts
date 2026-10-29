@@ -7,6 +7,16 @@ export const fechaHoyLocal = (): string => {
   return `${d.getFullYear()}-${mm}-${dd}`;
 };
 
+// Fecha y hora (YYYY-MM-DDTHH:mm) en la zona horaria local, para inputs
+// datetime-local. Mismo motivo que arriba: toISOString() da la hora UTC (+3h).
+export const fechaHoraLocal = (d: Date = new Date()): string => {
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}T${hh}:${min}`;
+};
+
 export const formatMiles = (value: number | string): string => {
   const parseToNumber = (value: number | string): number => {
     if (typeof value === "string") {

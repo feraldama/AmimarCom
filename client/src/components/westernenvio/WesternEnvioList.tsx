@@ -8,7 +8,7 @@ import Modal from "../common/Modal";
 import { getCajas } from "../../services/cajas.service";
 import { getTiposGasto } from "../../services/tipogasto.service";
 import { getTiposGastoGrupo } from "../../services/tipogastogrupo.service";
-import { formatMiles, formatMilesSmart, formatMilesWithDecimals } from "../../utils/utils";
+import { formatMiles, formatMilesSmart, formatMilesWithDecimals, fechaHoraLocal } from "../../utils/utils";
 
 export interface WesternEnvio {
   id: string | number;
@@ -181,9 +181,7 @@ export default function WesternEnvioList({
     if (currentEnvio) {
       // Formatear fecha para input datetime-local
       const fecha = currentEnvio.WesternEnvioFecha
-        ? new Date(currentEnvio.WesternEnvioFecha)
-            .toISOString()
-            .slice(0, 16)
+        ? fechaHoraLocal(new Date(currentEnvio.WesternEnvioFecha))
         : "";
       setFormData({
         ...currentEnvio,
@@ -191,7 +189,7 @@ export default function WesternEnvioList({
       });
     } else {
       // Resetear formulario
-      const fechaActual = new Date().toISOString().slice(0, 16);
+      const fechaActual = fechaHoraLocal();
       setFormData({
         WesternEnvioId: "",
         CajaId: "",
@@ -230,14 +228,11 @@ export default function WesternEnvioList({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // Convertir fecha a formato ISO para el backend
-    const fechaISO = formData.WesternEnvioFecha
-      ? new Date(formData.WesternEnvioFecha).toISOString()
-      : new Date().toISOString();
-    
+    // Se envía la hora local tal cual (la columna es timestamp sin zona);
+    // toISOString() la pasaría a UTC y quedaría guardada 3 horas adelantada.
     onSubmit({
       ...formData,
-      WesternEnvioFecha: fechaISO,
+      WesternEnvioFecha: formData.WesternEnvioFecha || fechaHoraLocal(),
       CajaId: Number(formData.CajaId),
       TipoGastoId: Number(formData.TipoGastoId),
       TipoGastoGrupoId: Number(formData.TipoGastoGrupoId),

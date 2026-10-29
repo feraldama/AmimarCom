@@ -9,6 +9,7 @@ import type { JSICobro } from "../../services/jsicobro.service";
 import { getCajas } from "../../services/cajas.service";
 import { getAllClientesSinPaginacion } from "../../services/clientes.service";
 import type { Cliente } from "../../types/cliente.types";
+import { fechaHoraLocal } from "../../utils/utils";
 
 interface Caja {
   CajaId?: number;
@@ -95,7 +96,7 @@ export default function JSICobroList({
         JSICobroId: currentJSICobro.JSICobroId,
         CajaId: currentJSICobro.CajaId,
         JSICobroFecha: currentJSICobro.JSICobroFecha
-          ? new Date(currentJSICobro.JSICobroFecha).toISOString().slice(0, 16)
+          ? fechaHoraLocal(new Date(currentJSICobro.JSICobroFecha))
           : "",
         ClienteId: currentJSICobro.ClienteId,
         JSICobroMonto: currentJSICobro.JSICobroMonto || 0,

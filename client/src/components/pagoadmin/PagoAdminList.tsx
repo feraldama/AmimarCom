@@ -6,7 +6,7 @@ import ActionButton from "../common/Button/ActionButton";
 import DataTable from "../common/Table/DataTable";
 import Modal from "../common/Modal";
 import { getCajas } from "../../services/cajas.service";
-import { formatMiles } from "../../utils/utils";
+import { formatMiles, fechaHoraLocal } from "../../utils/utils";
 
 export interface PagoAdmin {
   id: string | number;
@@ -119,9 +119,7 @@ export default function PagoAdminList({
     if (currentPagoAdmin) {
       // Formatear fecha para input datetime-local
       const fecha = currentPagoAdmin.PagoAdminFecha
-        ? new Date(currentPagoAdmin.PagoAdminFecha)
-            .toISOString()
-            .slice(0, 16)
+        ? fechaHoraLocal(new Date(currentPagoAdmin.PagoAdminFecha))
         : "";
       setFormData({
         ...currentPagoAdmin,
@@ -131,7 +129,7 @@ export default function PagoAdminList({
       });
     } else {
       // Resetear formulario
-      const fechaActual = new Date().toISOString().slice(0, 16);
+      const fechaActual = fechaHoraLocal();
       setFormData({
         PagoAdminId: "",
         PagoAdminFecha: fechaActual,
@@ -180,14 +178,11 @@ export default function PagoAdminList({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // Convertir fecha a formato ISO para el backend
-    const fechaISO = formData.PagoAdminFecha
-      ? new Date(formData.PagoAdminFecha).toISOString()
-      : new Date().toISOString();
-    
+    // Se envía la hora local tal cual (la columna es timestamp sin zona);
+    // toISOString() la pasaría a UTC y quedaría guardada 3 horas adelantada.
     onSubmit({
       ...formData,
-      PagoAdminFecha: fechaISO,
+      PagoAdminFecha: formData.PagoAdminFecha || fechaHoraLocal(),
       CajaId: Number(formData.CajaId),
       CajaOrigenId: Number(formData.CajaOrigenId),
       PagoAdminMonto: Number(formData.PagoAdminMonto),
