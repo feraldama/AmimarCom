@@ -1183,8 +1183,10 @@ const RegistroDiarioCaja = {
   },
 
   // Resumen "El Comercio": totales por grupo de gasto, limitado a los grupos
-  // asociados (vía cajagasto) a las cajas WEPA y WEPA USD, que son las
-  // operaciones que pasan por la financiera El Comercio. Incluye el
+  // asociados (vía cajagasto) a las cajas TDP (id 7) y TDP USD (id 9), antes
+  // llamadas WEPA / WEPA USD, que son las operaciones que pasan por la
+  // financiera El Comercio. Se filtra por id para no depender del nombre
+  // (el cliente renombró WEPA → TDP el 2026-11-11). Incluye el
   // equivalente USD de los movimientos con cotización.
   getReporteElComercio: async (fechaDesde, fechaHasta, cajaIds) => {
     const params = [fechaDesde, fechaHasta];
@@ -1204,8 +1206,7 @@ const RegistroDiarioCaja = {
       WHERE (r."TipoGastoId", r."TipoGastoGrupoId") IN (
           SELECT cg."TipoGastoId", cg."TipoGastoGrupoId"
           FROM "cajagasto" cg
-          JOIN "caja" c ON cg."CajaId" = c."CajaId"
-          WHERE TRIM(c."CajaDescripcion") IN ('WEPA', 'WEPA USD')
+          WHERE cg."CajaId" IN (7, 9)
         )
         AND r."RegistroDiarioCajaFecha"::date >= $1::date
         AND r."RegistroDiarioCajaFecha"::date <= $2::date

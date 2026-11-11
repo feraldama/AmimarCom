@@ -908,7 +908,7 @@ exports.reporteAnticipos = async (req, res) => {
   }
 };
 
-// Reporte: El Comercio (resumen de los grupos asociados a WEPA / WEPA USD)
+// Reporte: El Comercio (resumen de los grupos asociados a TDP / TDP USD, ex WEPA)
 exports.reporteElComercio = async (req, res) => {
   try {
     const { fechaInicio, fechaFin } = req.query;

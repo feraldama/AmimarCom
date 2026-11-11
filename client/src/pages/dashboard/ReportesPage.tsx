@@ -575,7 +575,7 @@ const ReportesPage: React.FC = () => {
       key: "comercio",
       grupo: "Convenios",
       title: "El Comercio",
-      description: "Resumen de operaciones de la financiera (grupos WEPA / WEPA USD)",
+      description: "Resumen de operaciones de la financiera (grupos TDP / TDP USD)",
       icon: BarChart3,
       run: generarElComercio,
     },

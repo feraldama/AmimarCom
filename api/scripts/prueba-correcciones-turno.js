@@ -341,7 +341,9 @@ conTransaccionDePrueba(async ({ realQuery, uno, transaccion, llamar, ok, user, u
   ok(r.status === 400 && /Pago de transporte/.test(r.body.message), "grupo de un transporte como suelto: 400 (indica la opción)");
   const grupoDivisa = await uno(
     `SELECT cg."TipoGastoId", cg."TipoGastoGrupoId" FROM cajagasto cg JOIN caja c ON c."CajaId" = cg."CajaId"
-     WHERE c."CajaTipoId" = 3 LIMIT 1`);
+     JOIN tipogastogrupo tg ON tg."TipoGastoId" = cg."TipoGastoId" AND tg."TipoGastoGrupoId" = cg."TipoGastoGrupoId"
+     WHERE c."CajaTipoId" = 3 AND tg."TipoGastoGrupoDescripcion" NOT ILIKE '%WESTERN%'
+     ORDER BY 1, 2 LIMIT 1`);
   if (grupoDivisa) {
     r = await agregar({ TipoGastoId: grupoDivisa.TipoGastoId, TipoGastoGrupoId: grupoDivisa.TipoGastoGrupoId, RegistroDiarioCajaMonto: 1000, Motivo: "x" });
     ok(r.status === 400 && /divisas/.test(r.body.message), "grupo que mueve una caja de divisas: 400");
@@ -499,6 +501,11 @@ conTransaccionDePrueba(async ({ realQuery, uno, transaccion, llamar, ok, user, u
   await realQuery("ROLLBACK TO SAVEPOINT tope");
 
   console.log("El cajero carga desde Cobranza / JSI con la fecha de ayer (pedido del cliente)");
+  // Auditorías de cargas del cajero que ya había (en producción hay reales)
+  const contarAuditoriaCajero = async () =>
+    (await uno(
+      `SELECT COUNT(*)::int AS n FROM registrocorreccion WHERE "RegistroCorreccionMotivo" LIKE 'Cargado por el cajero:%'`)).n;
+  const auditoriaCajeroAntes = await contarAuditoriaCajero();
   r = await llamar(rdc.create, {
     body: { CajaId: caja.CajaId, RegistroDiarioCajaFecha: AYER, TipoGastoId: 2, TipoGastoGrupoId: grupo.TipoGastoGrupoId, RegistroDiarioCajaMonto: 25000 },
     user,
@@ -533,9 +540,7 @@ conTransaccionDePrueba(async ({ realQuery, uno, transaccion, llamar, ok, user, u
   const idCobroAyer = Number(/JSICobroId:(\d+)/.exec(jsiAyer?.RegistroDiarioCajaDetalle || "")?.[1]);
   ok(r.status === 201 && jsiAyer.RegistroDiarioCajaCierreId === c1.RegistroDiarioCajaId && idCobroAyer > 0 && (await dif()) === d + 33000,
     `Cobro de JSI cargado en el cierre de ayer (crea el cobro): diferencia ${d} -> ${await dif()}`);
-  const auditoriaCajero = await uno(
-    `SELECT COUNT(*)::int AS n FROM registrocorreccion WHERE "RegistroCorreccionMotivo" LIKE 'Cargado por el cajero:%'`);
-  ok(auditoriaCajero.n === 2, "queda auditado como cargado por el cajero");
+  ok((await contarAuditoriaCajero()) === auditoriaCajeroAntes + 2, "queda auditado como cargado por el cajero");
 
   console.log("El cajero carga desde Western un pago con la fecha de ayer");
   r = await llamar(rdc.create, {
