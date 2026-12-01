@@ -24,6 +24,7 @@ interface ColegioCobranza {
   ColegioCobranzaExamen: string;
   UsuarioId: string | number;
   ColegioCobranzaDescuento: number;
+  ColegioCobranzaImporte?: string | number | null;
   CajaDescripcion?: string;
   NominaNombre?: string;
   NominaApellido?: string;
@@ -258,7 +259,12 @@ export default function ColegioCobranzasList({
 
   // Función para calcular el total abonado
   const calcularTotalAbonado = (cobranza: ColegioCobranza): number => {
-    const importe = importesPorNomina.get(Number(cobranza.NominaId)) || 0;
+    // Cuota con la que se cobró; la actual del curso sólo si no está guardada
+    const importe =
+      cobranza.ColegioCobranzaImporte !== null &&
+      cobranza.ColegioCobranzaImporte !== undefined
+        ? Number(cobranza.ColegioCobranzaImporte) || 0
+        : importesPorNomina.get(Number(cobranza.NominaId)) || 0;
     const mes = Number(cobranza.ColegioCobranzaMes) || 0;
     const subtotalCuota = importe * mes;
     const diasMora = Number(cobranza.ColegioCobranzaDiasMora) || 0;

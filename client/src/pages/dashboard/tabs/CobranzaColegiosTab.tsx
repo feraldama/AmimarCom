@@ -229,6 +229,9 @@ export default function CobranzaColegiosTab() {
         ColegioCobranzaExamen: examen || 0,
         UsuarioId: user.id,
         ColegioCobranzaDescuento: descuento || 0,
+        // Cuota con la que se calcula el total en caja: queda guardada para
+        // que el reporte coincida aunque después cambie la cuota del curso
+        ColegioCobranzaImporte: importe,
       });
 
       // Obtener el ID de la cobranza creada

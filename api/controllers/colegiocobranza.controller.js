@@ -139,11 +139,31 @@ exports.update = async (req, res) => {
       anterior.ColegioCobranzaId,
       client
     );
+    // El importe de la cuota no lo fija el cliente: se conserva el que se
+    // cobró (aunque la cuota del curso haya cambiado después) y sólo si se
+    // cambia el alumno pasa a ser el del curso actual del alumno nuevo.
+    const cambios = { ...req.body };
+    delete cambios.ColegioCobranzaImporte;
     // Mismo criterio que ColegioCobranza.update: vacío/null no pisa el valor
     const nueva = { ...anterior };
-    for (const [campo, valor] of Object.entries(req.body)) {
+    for (const [campo, valor] of Object.entries(cambios)) {
       if (valor !== undefined && valor !== null && valor !== "") nueva[campo] = valor;
     }
+
+    const mismoAlumno = Number(nueva.NominaId) === Number(anterior.NominaId);
+    const nominaAnterior = await getNominaConCurso(anterior.NominaId, client);
+    const nominaNueva = mismoAlumno
+      ? nominaAnterior
+      : await getNominaConCurso(nueva.NominaId, client);
+    if (!nominaNueva) throw errorConStatus(400, "Nómina no encontrada");
+    const importeAnterior =
+      anterior.ColegioCobranzaImporte !== null && anterior.ColegioCobranzaImporte !== undefined
+        ? Number(anterior.ColegioCobranzaImporte) || 0
+        : Number(nominaAnterior?.ColegioCursoImporte) || 0;
+    const importeNuevo = mismoAlumno
+      ? importeAnterior
+      : Number(nominaNueva.ColegioCursoImporte) || 0;
+    cambios.ColegioCobranzaImporte = importeNuevo;
 
     let ajuste = null;
     if (registro) {
@@ -153,12 +173,6 @@ exports.update = async (req, res) => {
           "No se puede cambiar la caja de una cobranza ya registrada en caja: eliminala y volvé a cargarla."
         );
       }
-      const nominaAnterior = await getNominaConCurso(anterior.NominaId, client);
-      const nominaNueva =
-        Number(nueva.NominaId) === Number(anterior.NominaId)
-          ? nominaAnterior
-          : await getNominaConCurso(nueva.NominaId, client);
-      if (!nominaNueva) throw errorConStatus(400, "Nómina no encontrada");
       if (
         Number(nominaNueva.TipoGastoId) !== Number(registro.TipoGastoId) ||
         Number(nominaNueva.TipoGastoGrupoId) !== Number(registro.TipoGastoGrupoId)
@@ -168,11 +182,11 @@ exports.update = async (req, res) => {
           "El alumno elegido es de otro colegio: eliminá la cobranza y volvé a cargarla."
         );
       }
-      // Se aplica la diferencia entre totales (no el total recalculado) para
-      // no arrastrar un cambio posterior del importe del curso.
+      // Se aplica la diferencia entre totales (no el total recalculado), cada
+      // uno con su importe cobrado: un cambio posterior de la cuota del curso
+      // no altera lo que ya entró en caja.
       const diferencia =
-        calcularTotal(nueva, Number(nominaNueva.ColegioCursoImporte) || 0) -
-        calcularTotal(anterior, Number(nominaAnterior?.ColegioCursoImporte) || 0);
+        calcularTotal(nueva, importeNuevo) - calcularTotal(anterior, importeAnterior);
       const alumno = `${(nominaNueva.NominaApellido || "").trim()}, ${(
         nominaNueva.NominaNombre || ""
       ).trim()}`;
@@ -182,7 +196,7 @@ exports.update = async (req, res) => {
       };
     }
 
-    const cobranza = await ColegioCobranza.update(req.params.id, req.body, client);
+    const cobranza = await ColegioCobranza.update(req.params.id, cambios, client);
     let cierreId = null;
     if (ajuste) {
       ({ cierreId } = await aplicarEnTurno(client, registro, {
@@ -276,7 +290,7 @@ exports.delete = async (req, res) => {
 
 // Reporte: cobranzas de un colegio agrupables por curso, con los importes
 // derivados igual que en la pantalla de cobranza:
-//   Subtotal = Importe del curso x cantidad de meses
+//   Subtotal = Importe cobrado (ColegioCobranzaImporte) x cantidad de meses
 //   Multa    = días de mora x 1.000 Gs.
 //   Total    = Subtotal + Multa + Examen - Descuento
 exports.reporteCobranzas = async (req, res) => {
@@ -299,7 +313,9 @@ exports.reporteCobranzas = async (req, res) => {
       ? Number(registros[0].ColegioComision) || 0
       : 0;
     const data = registros.map((r) => {
-      const importe = Number(r.ColegioCursoImporte) || 0;
+      // Importe con el que se cobró, no el actual del curso: si la cuota del
+      // curso cambió después, el reporte igual coincide con la caja
+      const importe = Number(r.ImporteCobrado) || 0;
       // 0 meses = cobro sin cuota (ej. sólo el examen): la pantalla de cobro
       // no suma ninguna cuota, así que el reporte tampoco (antes contaba 1 y
       // el total no coincidía con lo cobrado en caja)

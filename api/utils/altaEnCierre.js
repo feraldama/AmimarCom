@@ -112,6 +112,8 @@ const validarAlta = async (q, datos) => {
     if (!(importe > 0)) {
       throw errorConStatus(400, "El curso del alumno no tiene la cuota cargada: cargala en el colegio antes.");
     }
+    // Se guarda con qué cuota se cobró (ver ColegioCobranzaImporte)
+    cobranza.ColegioCobranzaImporte = importe;
     const monto = ColegioCobranza.calcularTotal(cobranza, importe);
     if (!(monto > 0)) throw errorConStatus(400, "El total de la cobranza debe ser mayor a cero");
     if (!motivo) throw errorConStatus(400, "Indicá el motivo");

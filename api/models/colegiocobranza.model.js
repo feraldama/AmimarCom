@@ -271,7 +271,11 @@ const ColegioCobranza = {
   },
 
   // `q` permite crearla dentro de una transacción (client de pg)
+  // ColegioCobranzaImporte: importe de la cuota con el que se cobró (el que
+  // usó la pantalla para el monto en caja). Si no viene, se toma el importe
+  // actual del curso del alumno.
   create: async (cobranzaData, q = db) => {
+    const importe = Number(cobranzaData.ColegioCobranzaImporte);
     const query = `
       INSERT INTO "colegiocobranza" (
         "CajaId",
@@ -282,8 +286,17 @@ const ColegioCobranza = {
         "ColegioCobranzaDiasMora",
         "ColegioCobranzaExamen",
         "UsuarioId",
-        "ColegioCobranzaDescuento"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "ColegioCobranzaId"
+        "ColegioCobranzaDescuento",
+        "ColegioCobranzaImporte"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        COALESCE($10::numeric, (
+          SELECT cur."ColegioCursoImporte"
+          FROM "nomina" n
+          JOIN "colegiocurso" cur
+            ON cur."ColegioId" = n."ColegioId" AND cur."ColegioCursoId" = n."ColegioCursoId"
+          WHERE n."NominaId" = $3
+        ), 0)
+      ) RETURNING "ColegioCobranzaId"
     `;
 
     const result = await q.query(
@@ -298,6 +311,7 @@ const ColegioCobranza = {
         cobranzaData.ColegioCobranzaExamen,
         cobranzaData.UsuarioId,
         cobranzaData.ColegioCobranzaDescuento,
+        Number.isFinite(importe) && importe >= 0 ? importe : null,
       ]
     );
 
@@ -320,6 +334,7 @@ const ColegioCobranza = {
       "ColegioCobranzaExamen",
       "UsuarioId",
       "ColegioCobranzaDescuento",
+      "ColegioCobranzaImporte",
     ];
 
     camposActualizables.forEach((campo) => {
@@ -338,7 +353,10 @@ const ColegioCobranza = {
           campo === "ColegioCobranzaDiasMora"
         ) {
           values.push(Number(cobranzaData[campo]));
-        } else if (campo === "ColegioCobranzaDescuento") {
+        } else if (
+          campo === "ColegioCobranzaDescuento" ||
+          campo === "ColegioCobranzaImporte"
+        ) {
           values.push(Number(cobranzaData[campo]) || 0);
         } else {
           values.push(cobranzaData[campo]);
@@ -399,6 +417,9 @@ const ColegioCobranza = {
         col."ColegioComision",
         cur."ColegioCursoNombre",
         cur."ColegioCursoImporte",
+        -- Importe con el que se cobró; el del curso sólo si falta (cobranza
+        -- cargada antes de existir la columna y no completada)
+        COALESCE(cc."ColegioCobranzaImporte", cur."ColegioCursoImporte") AS "ImporteCobrado",
         u."UsuarioNombre"
       FROM "colegiocobranza" cc
       JOIN "nomina" n ON cc."NominaId" = n."NominaId"

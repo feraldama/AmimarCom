@@ -587,4 +587,47 @@ conTransaccionDePrueba(async ({ realQuery, uno, transaccion, llamar, ok, user, u
   ok(tipos.length === 32, `32 correcciones auditadas (${tipos.join(", ")})`);
   ok(det.body.correcciones.some((c) => c.Motivo === "se cargó dos veces"), "el motivo de la eliminación quedó auditado");
   ok(det.body.correcciones.every((c) => c.DiferenciaAnterior !== null && c.DiferenciaNueva !== null), "cada una guarda la diferencia antes/después");
+
+  // El caso del cliente (Noemi Adorno, nov. 2026): se cobra con una cuota,
+  // después se sube la cuota del curso y el reporte no coincidía con la caja
+  console.log("Cobranza de colegio: la cuota con la que se cobró no cambia si después cambia la del curso");
+  const curso = await uno(
+    `SELECT n."ColegioId", n."ColegioCursoId", cur."ColegioCursoImporte"
+     FROM nomina n JOIN colegiocurso cur ON cur."ColegioId" = n."ColegioId" AND cur."ColegioCursoId" = n."ColegioCursoId"
+     WHERE n."NominaId" = $1`,
+    [alumno.NominaId]
+  );
+  const cuota = Number(curso.ColegioCursoImporte);
+  const HOY = `${diaHoy}T10:00`;
+  const bodyCob = { CajaId: caja.CajaId, ColegioCobranzaFecha: HOY, NominaId: alumno.NominaId, ColegioCobranzaMesPagado: "PRUEBA",
+    ColegioCobranzaMes: 1, ColegioCobranzaDiasMora: 0, ColegioCobranzaExamen: 0, UsuarioId: usuario, ColegioCobranzaDescuento: 0 };
+  r = await llamar(ccc.create, { body: { ...bodyCob, ColegioCobranzaImporte: cuota }, user });
+  const cobHoy = r.body?.data;
+  ok(r.status === 201 && Number(cobHoy.ColegioCobranzaImporte) === cuota, `alta: guarda la cuota con la que se cobró (${cuota})`);
+  r = await llamar(ccc.create, { body: bodyCob, user });
+  ok(r.status === 201 && Number(r.body.data.ColegioCobranzaImporte) === cuota, "alta sin cuota (API vieja / otro origen): toma la del curso");
+  const cobSinCuota = r.body.data;
+  const regHoy = await ins(HOY, 2, alumno.TipoGastoGrupoId,
+    `Cobranza Colegio: X - Nómina: A, B | NominaId:${alumno.NominaId} ColegioCobranzaId:${cobHoy.ColegioCobranzaId}`, cuota);
+  await realQuery(
+    `UPDATE colegiocurso SET "ColegioCursoImporte" = $3 WHERE "ColegioId" = $1 AND "ColegioCursoId" = $2`,
+    [curso.ColegioId, curso.ColegioCursoId, cuota + 50000]
+  );
+  const filaReporte = async () => {
+    const rep = await llamar(ccc.reporteCobranzas, { query: { fechaInicio: diaHoy, fechaFin: diaHoy, colegioId: curso.ColegioId }, user });
+    return rep.body.data.find((f) => Number(f.ColegioCobranzaId) === Number(cobHoy.ColegioCobranzaId));
+  };
+  let filaCob = await filaReporte();
+  ok(filaCob.Importe === cuota && filaCob.Total === (await montoDe(regHoy.RegistroDiarioCajaId)),
+    `subida la cuota del curso a ${cuota + 50000}: el reporte sigue con ${filaCob.Importe} y coincide con la caja (${filaCob.Total})`);
+  r = await llamar(ccc.update, { params: { id: cobHoy.ColegioCobranzaId }, body: { ColegioCobranzaMes: 2, ColegioCobranzaImporte: 1 }, user });
+  const editada = await uno(`SELECT "ColegioCobranzaImporte" FROM colegiocobranza WHERE "ColegioCobranzaId" = $1`, [cobHoy.ColegioCobranzaId]);
+  ok(r.status === 200 && (await montoDe(regHoy.RegistroDiarioCajaId)) === 2 * cuota && Number(editada.ColegioCobranzaImporte) === cuota,
+    `editar a 2 meses ajusta la caja con la cuota cobrada (${2 * cuota}, no ${2 * (cuota + 50000)}) e ignora una cuota enviada por el cliente`);
+  filaCob = await filaReporte();
+  ok(filaCob.Total === 2 * cuota, `el reporte de la cobranza editada coincide con la caja (${filaCob.Total})`);
+  r = await llamar(ccc.delete, { params: { id: cobHoy.ColegioCobranzaId }, body: { Motivo: "prueba" }, user });
+  ok(r.status === 200, "eliminar la cobranza de prueba");
+  r = await llamar(ccc.delete, { params: { id: cobSinCuota.ColegioCobranzaId }, body: { Motivo: "prueba" }, user });
+  ok(r.status === 200, "eliminar la cobranza de prueba sin cuota");
 });
