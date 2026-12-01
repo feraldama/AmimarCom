@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, FileSpreadsheet } from "lucide-react";
 import { useEffect, useState } from "react";
 import CampoFecha from "@/components/common/CampoFecha";
 import SearchButton from "../common/Input/SearchButton";
@@ -65,6 +65,8 @@ interface ColegioCobranzasListProps {
   sortKey?: string;
   sortOrder?: "asc" | "desc";
   onSort?: (key: string, order: "asc" | "desc") => void;
+  onExport?: () => void;
+  exporting?: boolean;
 }
 
 export default function ColegioCobranzasList({
@@ -83,6 +85,8 @@ export default function ColegioCobranzasList({
   sortKey,
   sortOrder,
   onSort,
+  onExport,
+  exporting,
 }: ColegioCobranzasListProps) {
   const [formData, setFormData] = useState({
     id: "",
@@ -349,7 +353,16 @@ export default function ColegioCobranzasList({
             placeholder="Buscar cobranzas..."
           />
         </div>
-        <div className="py-4">
+        <div className="py-4 flex gap-2">
+          {onExport && (
+            <ActionButton
+              label={exporting ? "Exportando..." : "Exportar Excel"}
+              onClick={onExport}
+              icon={FileSpreadsheet}
+              variant="secondary"
+              disabled={exporting}
+            />
+          )}
           {onCreate && (
             <ActionButton
               label="Nueva Cobranza"

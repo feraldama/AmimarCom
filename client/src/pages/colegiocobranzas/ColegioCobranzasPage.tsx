@@ -16,6 +16,24 @@ import { getColegios } from "../../services/colegio.service";
 import Swal from "sweetalert2";
 import { confirmarEliminacionConMotivo } from "../../utils/confirmarEliminacion";
 import { usePermiso } from "../../hooks/usePermiso";
+import { exportarExcel } from "../../utils/excelExport";
+import { fechaHoyLocal } from "../../utils/utils";
+
+// Multa por día de mora (misma que la pantalla de cobro y el reporte)
+const MULTA_POR_DIA = 1000;
+
+const num = (v: unknown) => Number(v) || 0;
+
+// Total abonado con la cuota con la que se cobró (igual que el listado y el
+// reporte): cuota x meses + mora x 1.000 + examen - descuento, nunca negativo
+const totalAbonado = (c: ColegioCobranza) =>
+  Math.max(
+    0,
+    num(c.ColegioCobranzaImporte) * num(c.ColegioCobranzaMes) +
+      num(c.ColegioCobranzaDiasMora) * MULTA_POR_DIA +
+      num(c.ColegioCobranzaExamen) -
+      num(c.ColegioCobranzaDescuento)
+  );
 
 interface CajaOption {
   CajaId: number;
@@ -52,6 +70,7 @@ interface ColegioCobranza {
   ColegioCobranzaExamen: string;
   UsuarioId: string | number;
   ColegioCobranzaDescuento: number;
+  ColegioCobranzaImporte?: string | number | null;
   CajaDescripcion?: string;
   NominaNombre?: string;
   NominaApellido?: string;
@@ -86,6 +105,7 @@ export default function ColegioCobranzasPage() {
   const [appliedFiltros, setAppliedFiltros] = useState<Filtros>(FILTROS_VACIOS);
   const [cajas, setCajas] = useState<CajaOption[]>([]);
   const [colegios, setColegios] = useState<ColegioOption[]>([]);
+  const [exporting, setExporting] = useState(false);
   const puedeCrear = usePermiso("COLEGIOCOBRANZA", "crear");
   const puedeEditar = usePermiso("COLEGIOCOBRANZA", "editar");
   const puedeEliminar = usePermiso("COLEGIOCOBRANZA", "eliminar");
@@ -252,6 +272,82 @@ export default function ColegioCobranzasPage() {
     }
   };
 
+  // Exporta a Excel todas las cobranzas que coinciden con la búsqueda y los
+  // filtros aplicados (no solo la página visible), en el orden actual.
+  const handleExportExcel = async () => {
+    try {
+      setExporting(true);
+      const limit = Math.max(cobranzasData.pagination.totalItems || 0, 100000);
+      const data = appliedSearchTerm
+        ? await searchColegioCobranzas(appliedSearchTerm, 1, limit, sortKey, sortOrder, appliedFiltros)
+        : await getColegioCobranzas(1, limit, sortKey, sortOrder, appliedFiltros);
+      const registros: ColegioCobranza[] = data.data || [];
+      if (registros.length === 0) {
+        Swal.fire({
+          icon: "info",
+          title: "Sin datos",
+          text: "No hay cobranzas para exportar con los filtros actuales.",
+        });
+        return;
+      }
+      await exportarExcel<ColegioCobranza>({
+        nombreArchivo: `Cobranzas_${fechaHoyLocal()}.xlsx`,
+        nombreHoja: "Cobranzas",
+        filas: registros,
+        columnas: [
+          { header: "ID", value: (c) => num(c.ColegioCobranzaId), ancho: 8 },
+          { header: "Caja", value: (c) => c.CajaDescripcion || String(c.CajaId), ancho: 18 },
+          {
+            header: "Fecha",
+            value: (c) =>
+              c.ColegioCobranzaFecha
+                ? new Date(c.ColegioCobranzaFecha).toLocaleString("es-PY", {
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "",
+            ancho: 18,
+          },
+          {
+            header: "Nómina",
+            value: (c) =>
+              c.NominaNombre && c.NominaApellido
+                ? `${c.NominaNombre.trim()} ${c.NominaApellido.trim()}`
+                : String(c.NominaId),
+            ancho: 40,
+          },
+          { header: "Mes Pagado", value: (c) => (c.ColegioCobranzaMesPagado || "").trim(), ancho: 22 },
+          { header: "Cuota", value: (c) => num(c.ColegioCobranzaImporte), ancho: 12, formato: "#,##0" },
+          { header: "Mes", value: (c) => num(c.ColegioCobranzaMes), ancho: 6 },
+          { header: "Días Mora", value: (c) => num(c.ColegioCobranzaDiasMora), ancho: 10 },
+          {
+            header: "Multa",
+            value: (c) => num(c.ColegioCobranzaDiasMora) * MULTA_POR_DIA,
+            ancho: 12,
+            formato: "#,##0",
+            totalizar: true,
+          },
+          { header: "Examen", value: (c) => num(c.ColegioCobranzaExamen), ancho: 12, formato: "#,##0", totalizar: true },
+          { header: "Descuento", value: (c) => num(c.ColegioCobranzaDescuento), ancho: 12, formato: "#,##0", totalizar: true },
+          { header: "Total Abonado", value: totalAbonado, ancho: 15, formato: "#,##0", totalizar: true },
+          { header: "Usuario", value: (c) => String(c.UsuarioId ?? "").trim(), ancho: 14 },
+        ],
+      });
+    } catch (err) {
+      const e = err as { message?: string };
+      Swal.fire({
+        icon: "error",
+        title: "Error al exportar",
+        text: e?.message || "No se pudo generar el archivo Excel.",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
   };
@@ -336,6 +432,8 @@ export default function ColegioCobranzasPage() {
           setSortOrder(order);
           setCurrentPage(1);
         }}
+        onExport={puedeLeer ? handleExportExcel : undefined}
+        exporting={exporting}
       />
       <Pagination
         currentPage={currentPage}
