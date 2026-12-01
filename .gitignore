@@ -140,3 +140,6 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Índice de skills de asistentes de IA (Gentle AI), se genera solo
+.atl/
