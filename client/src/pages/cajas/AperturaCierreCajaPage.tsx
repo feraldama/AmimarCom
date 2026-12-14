@@ -91,7 +91,7 @@ export default function AperturaCierreCajaPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [cajaDisabled, setCajaDisabled] = useState(false);
@@ -284,17 +284,16 @@ export default function AperturaCierreCajaPage() {
         (r) => r.RegistroDiarioCajaId === turno.cierreId,
       );
     } catch (err) {
-      Swal.fire({
-        icon: "warning",
-        title: "Error al cargar registros",
-        text:
-          (err as { message?: string })?.message ||
+      // Lo muestra quien llama (el cierre ofrece reintentar antes de cerrar
+      // la sesión; el botón de descarga muestra el aviso)
+      throw new Error(
+        (err as { message?: string })?.message ||
           "No se pudieron cargar los registros de caja.",
-        confirmButtonColor: "#0d9488",
-      });
-      return;
+      );
     }
-    if (!aperturaReg || !cierreReg) return;
+    if (!aperturaReg || !cierreReg) {
+      throw new Error("No se encontró el turno cerrado de la caja.");
+    }
 
     const cajaDescripcion =
       cajas.find((c) => c.CajaId == cajaId)?.CajaDescripcion || "";
@@ -630,13 +629,44 @@ export default function AperturaCierreCajaPage() {
         setSuccess(result.message || "Operación realizada correctamente");
         setDescargarPDF(true);
         // El cierre ya quedó grabado: un error del ticket no debe caer en el
-        // catch de abajo (re-habilitaría CONFIRMAR y permitiría cerrar dos veces).
-        // Queda el botón "Descargar Resumen PDF" para reintentar.
-        generarResumenCierrePDF({
-          billetes: subtotalesBilletes,
-          monedas: subtotalesMonedas,
-          pendientes,
-        }).catch((err) => console.error("Error al generar el ticket:", err));
+        // catch de abajo (re-habilitaría CONFIRMAR y permitiría cerrar dos
+        // veces). El ticket consulta la API, así que se genera antes de cerrar
+        // la sesión; si falla se ofrece reintentar.
+        for (;;) {
+          try {
+            await generarResumenCierrePDF({
+              billetes: subtotalesBilletes,
+              monedas: subtotalesMonedas,
+              pendientes,
+            });
+            break;
+          } catch (err) {
+            console.error("Error al generar el ticket:", err);
+            const reintento = await Swal.fire({
+              icon: "warning",
+              title: "No se pudo generar el ticket",
+              text: "La caja ya quedó cerrada. Podés reintentar la descarga del resumen antes de que se cierre la sesión.",
+              showCancelButton: true,
+              confirmButtonText: "Reintentar",
+              cancelButtonText: "Seguir sin ticket",
+              confirmButtonColor: "#0d9488",
+              allowOutsideClick: false,
+            });
+            if (!reintento.isConfirmed) break;
+          }
+        }
+        // Al cerrar la caja se cierra la sesión: en una PC compartida, el
+        // próximo cajero tiene que entrar con su usuario (si no, apertura y
+        // cobra a nombre del anterior mientras dure su sesión).
+        await Swal.fire({
+          icon: "success",
+          title: "Caja cerrada",
+          text: `${result.message || "La caja se cerró correctamente"}. Se va a cerrar la sesión para que el próximo cajero ingrese con su usuario.`,
+          confirmButtonText: "Aceptar",
+          confirmButtonColor: "#0d9488",
+          allowOutsideClick: false,
+        });
+        logout();
       }
     } catch (err) {
       setError(
@@ -1121,7 +1151,16 @@ export default function AperturaCierreCajaPage() {
                 billetes: subtotalesBilletes,
                 monedas: subtotalesMonedas,
                 pendientes,
-              })
+              }).catch((err) =>
+                Swal.fire({
+                  icon: "warning",
+                  title: "Error al cargar registros",
+                  text:
+                    (err as { message?: string })?.message ||
+                    "No se pudieron cargar los registros de caja.",
+                  confirmButtonColor: "#0d9488",
+                }),
+              )
             }
           />
         </div>
